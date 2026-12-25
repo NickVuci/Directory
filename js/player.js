@@ -6,7 +6,8 @@
  *   loadTrack(index, { play, user })  select a track, optionally start it
  *   toggle(), play(), pause()
  *   getCurrentTrackId()
- *   selectInitial(trackId)            pick the track named in the URL, else a random one
+ *   selectInitial(trackId)            pick the track named in the URL; with none named, a
+ *                                     random one; if there is no such track, say so
  *   findIndexById(trackId)            its index, or -1
  *   setOrder(indices)                 the order Previous, Next and autoplay follow
  *
@@ -14,6 +15,13 @@
  * detail { index, playing, user }, so the page can stay in sync without polling.
  */
 (function () {
+  // Seconds each key moves the seek bar
+  const SEEK_KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
+  // Names too long for the player glide sideways: pixels per second, and the rest in
+  // milliseconds at each end. Visitors who ask for less motion see them cut short instead.
+  const GLIDE_SPEED = 30;
+  const GLIDE_REST = 2500;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const MAX_SKIPS = 3; // failed tracks autoplay passes over before it stops, as when offline
 
   const ICONS = {
@@ -78,8 +86,8 @@
       this.container.innerHTML = `
         <div class="player" role="region" aria-label="Audio player">
           <div class="player-now">
-            <div class="player-title">Select a track</div>
-            <div class="player-sub"></div>
+            <div class="player-title"><span>Select a track</span></div>
+            <div class="player-sub"><span></span></div>
           </div>
           <div class="player-controls">
             <button type="button" class="icon-btn prev-btn" aria-label="Previous track">${icon('prev')}</button>
@@ -99,6 +107,7 @@
         </div>`;
       const $ = (sel) => this.container.querySelector(sel);
       this.audio = $('audio');
+      this.nowEl = $('.player-now');
       this.titleEl = $('.player-title');
       this.subEl = $('.player-sub');
       this.playBtn = $('.play-btn');
@@ -109,6 +118,8 @@
       this.durationEl = $('.time-duration');
       this.muteBtn = $('.mute-btn');
       this.volumeEl = $('.volume');
+      this.details = [''];
+      this.glides = [];
     }
 
     bind() {
@@ -122,6 +133,26 @@
         const d = this.audio.duration;
         if (Number.isFinite(d)) this.audio.currentTime = (this.progress.value / 100) * d;
       });
+      this.progress.addEventListener('keydown', (e) => {
+        const seconds = SEEK_KEYS[e.key];
+        if (!seconds || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        this.seekBy(seconds);
+      });
+
+      // Refit the text when its space changes or the web fonts arrive
+      new ResizeObserver(([entry]) => {
+        const { width } = entry.contentRect;
+        if (width === this.fittedWidth) return;
+        this.fittedWidth = width;
+        this.fitText();
+      }).observe(this.nowEl);
+      document.fonts?.addEventListener('loadingdone', () => this.fitText());
+      reducedMotion.addEventListener('change', () => this.fitText());
+
+      // Pointing at a gliding name, or holding a finger on it, pauses it
+      this.nowEl.addEventListener('pointerenter', () => this.glides.forEach(glide => glide.pause()));
+      this.nowEl.addEventListener('pointerleave', () => this.glides.forEach(glide => glide.play()));
 
       this.audio.addEventListener('timeupdate', () => this.updateProgress());
       this.audio.addEventListener('loadedmetadata', () => {
@@ -139,7 +170,7 @@
           this.next(false, true);
           return;
         }
-        this.subEl.textContent = 'This track could not be loaded.';
+        this.showText(this.tracks[this.currentTrackIndex].title, ['Couldn’t be loaded']);
         this.syncState(false);
       });
     }
@@ -158,17 +189,23 @@
     // The track `step` places along in the play order, wrapping at the ends
     neighbour(step) {
       const at = this.order.indexOf(this.currentTrackIndex);
+      if (at === -1) return this.order.at(step > 0 ? 0 : -1); // no track yet
       return this.order[(at + step + this.order.length) % this.order.length];
     }
 
     selectInitial(trackId) {
       if (!this.tracks.length) return;
       const i = this.findIndexById(trackId);
+      if (trackId && i === -1) {
+        this.showText('Track not found', ['Choose one in Music']);
+        return;
+      }
       this.loadTrack(i !== -1 ? i : Math.floor(Math.random() * this.tracks.length));
     }
 
     showDetails(track) {
-      this.subEl.textContent = [track.tuning, track.dateDisplay].filter(Boolean).join(' · ');
+      const dates = [track.dateDisplay, track.dateShort, (track.date || '').slice(0, 4), ''];
+      this.showText(track.title || 'Untitled', dates.map(d => [track.tuning, d].filter(Boolean).join(' · ')));
     }
 
     loadTrack(index, { play = false, user = false, auto = false } = {}) {
@@ -180,7 +217,6 @@
 
       if (changed) {
         this.audio.src = track.file;
-        this.titleEl.textContent = track.title || 'Untitled';
         this.showDetails(track);
         this.progress.value = 0;
         this.progress.style.setProperty('--p', '0%');
@@ -219,6 +255,13 @@
     }
 
     pause() { this.audio.pause(); }
+
+    seekBy(seconds) {
+      const { currentTime, duration } = this.audio;
+      if (!Number.isFinite(duration)) return;
+      this.audio.currentTime = Math.min(duration, Math.max(0, currentTime + seconds));
+      this.updateProgress();
+    }
 
     toggle(user = false) {
       if (this.isPlaying) this.pause(); else this.play();
@@ -260,6 +303,44 @@
     }
 
     /* ---- display ---- */
+
+    // `details` holds the second line at several lengths, longest first
+    showText(title, details) {
+      this.titleEl.firstChild.textContent = title;
+      this.details = details;
+      this.subEl.title = details[0];
+      this.fitText();
+    }
+
+    // Shorten the second line until it fits; any line that still doesn't fit glides
+    fitText() {
+      const isCut = (el) => el.scrollWidth > el.clientWidth;
+      const lines = [this.titleEl, this.subEl];
+      this.glides.forEach(glide => glide.cancel());
+      lines.forEach(el => el.classList.remove('is-gliding'));
+
+      const fits = this.details.some(text => {
+        this.subEl.firstChild.textContent = text;
+        return !isCut(this.subEl);
+      });
+      if (!fits) this.subEl.firstChild.textContent = this.details.at(-2) ?? this.details[0]; // tuning and year
+
+      this.glides = reducedMotion.matches ? [] : lines.filter(isCut).map(el => this.glide(el));
+    }
+
+    // Move a line slowly to its end and back, resting at both
+    glide(el) {
+      el.classList.add('is-gliding');
+      const distance = el.scrollWidth - el.clientWidth;
+      const duration = GLIDE_REST + (distance / GLIDE_SPEED) * 1000;
+      const rest = GLIDE_REST / 2 / duration; // the other half of each rest is in the next pass
+      const start = 'translateX(0)';
+      const end = `translateX(${-distance}px)`;
+      return el.firstChild.animate(
+        [{ transform: start }, { transform: start, offset: rest }, { transform: end, offset: 1 - rest }, { transform: end }],
+        { duration, delay: GLIDE_REST / 2, direction: 'alternate', iterations: Infinity }
+      );
+    }
 
     updateProgress() {
       const { currentTime, duration } = this.audio;

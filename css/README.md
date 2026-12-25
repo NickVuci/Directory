@@ -7,7 +7,7 @@ Layers (via `@layer`):
 - layout: page structure (grid, header, main, footer, containers)
 - components: reusable UI (buttons, cards, forms, nav, player, social)
 - utilities: small helpers and animations
-- pages: page-specific overrides (about, music, tools, contact)
+- pages: page-specific overrides (music)
 - overrides: rare, last-resort fixes
 
 Structure:
@@ -21,7 +21,6 @@ Structure:
 - utilities/
   - utilities.css
 - pages/
-- themes/ (optional)
 - app.css — Site bundle that imports layout, components, utilities, pages
 - core.css — Distributable core (can be copied from `core/index.css` or built via PostCSS)
 

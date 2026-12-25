@@ -37,6 +37,10 @@
     text-overflow: ellipsis;
   }
 
+  /* A line too long to fit glides sideways (player.js moves it), fading out at the right */
+  .is-gliding { text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+  .is-gliding > span { display: inline-block; padding-inline-end: 16px; }
+
   .time { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; min-inline-size: 4ch; color: var(--on-band-muted); }
   .time-current { text-align: end; }
 

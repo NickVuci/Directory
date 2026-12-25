@@ -4,7 +4,7 @@
  */
 
 (function () {
-  // Helper: format YYYYMMDD -> { iso: YYYY-MM-DD, display: Month D, YYYY }
+  // Helper: format YYYYMMDD -> { iso: YYYY-MM-DD, display: Month D, YYYY, short: Mon D, YYYY }
   function formatDateToken(dateToken) {
     const y = dateToken.slice(0, 4);
     const m = dateToken.slice(4, 6);
@@ -15,7 +15,8 @@
     ];
     const monthIdx = Math.max(0, Math.min(11, parseInt(m, 10) - 1));
     const display = `${monthNames[monthIdx]} ${parseInt(d, 10)}, ${y}`;
-    return { iso: `${y}-${m}-${d}`, display };
+    const short = `${monthNames[monthIdx].slice(0, 3)} ${parseInt(d, 10)}, ${y}`;
+    return { iso: `${y}-${m}-${d}`, display, short };
   }
 
   // Helper: prettify title for display from raw id segment
@@ -30,7 +31,7 @@
     // scale names like "5L3s" and "3L 4s" intact
     t = t.replace(/([a-z]{3,})(\d)/g, '$1 $2');
     // Small words stay lower-case inside a title ("Prelude And Fugue" -> "Prelude and Fugue")
-    t = t.replace(/(?<=\S )(And|For|With|Of|In|At|The|To|On)(?= )/g, w => w.toLowerCase());
+    t = t.replace(/ (And|For|With|Of|In|At|The|To|On)(?= )/g, w => w.toLowerCase());
     // Trim common noisy suffix tokens at end
     t = t.replace(/\b(MP3|FLAC|WAV|MIXED)\b$/i, '').trim();
     // Collapse extra spaces
@@ -38,8 +39,9 @@
     return t;
   }
 
-  // Titles that the filename cannot express (ratios, punctuation)
-  const titleOverrides = { '7over4Beat': '7/4 Beat' };
+  // Titles that the filename cannot express (ratios, punctuation) or misspells. Fix a
+  // spelling here, not in the filename: the filename is part of the track's shared link.
+  const titleOverrides = { '7over4Beat': '7/4 Beat', 'PianoMinature2': 'Piano Miniature 2' };
 
   // "22edo" -> "22-EDO"; anything else (JI (Mode12), Free Pitch) is shown as written
   function formatTuning(raw) {
@@ -55,7 +57,7 @@
     const dateToken = parts[1];
     const tuning = parts[2];
     const titleRaw = parts.slice(3).join('-'); // keep exactly as written for id
-    const { iso, display } = formatDateToken(dateToken);
+    const { iso, display, short } = formatDateToken(dateToken);
     // The date makes the id unique (two tracks are both called PreludeAndFugue);
     // legacyId keeps older shared links working
     const id = `${dateToken}-${titleRaw}`.replace(/\s+/g, '_');
@@ -68,7 +70,8 @@
       file: `music/${base}`,
       tuning: formatTuning(tuning),
       date: iso,
-      dateDisplay: display
+      dateDisplay: display,
+      dateShort: short
     };
   }
 
@@ -126,8 +129,6 @@
 
     // Player defaults
     defaultVolume: 0.7,
-    defaultPlaybackRate: 1.0,
-    rememberLastTrack: true,
     version: '3.0-min'
   };
 })();
