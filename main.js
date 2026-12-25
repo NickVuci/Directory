@@ -18,7 +18,10 @@ const content = document.getElementById('content');
 const mainEl = document.querySelector('.main-content');
 const htmlCache = new Map();
 let loadController = null;
-let sharedTrackId = null; // track the visitor chose; kept in the URL so it can be shared
+let sharedTrackId = null; // track the visitor chose, or the one playing after it; kept in the URL so it can be shared
+let shownPage = null; // null when the last page failed to load
+let entryKey = null; // names this history entry, so Back can return to its scroll position
+const scrollPositions = new Map();
 
 /* ---- URL ---- */
 
@@ -39,11 +42,12 @@ function buildHash(page, trackId) {
 }
 
 // replaceState does not fire hashchange, so this never re-enters the router.
-// The state marks the entry as one this page has shown, which is how route() tells
+// The key marks the entry as one this page has shown, which is how route() tells
 // Back and Forward from a new link.
 function syncURL(page) {
     const url = window.location.pathname + window.location.search + buildHash(page, sharedTrackId);
-    history.replaceState({ visited: true }, '', url);
+    entryKey = history.state?.key ?? Date.now();
+    history.replaceState({ key: entryKey }, '', url);
 }
 
 /* ---- pages ---- */
@@ -80,7 +84,7 @@ function focusContent() {
 }
 
 // Resolves to false when a newer navigation took over before this page arrived.
-async function loadPage(page, { moveFocus = false } = {}) {
+async function loadPage(page, { moveFocus = false, scrollTop = 0 } = {}) {
     setActiveLink(page);
     document.title = `Nick Vuci - ${PAGES[page].label}`;
 
@@ -98,14 +102,16 @@ async function loadPage(page, { moveFocus = false } = {}) {
         }
         showContent(html);
         if (page === 'music-list') renderMusicList();
+        shownPage = page;
     } catch (err) {
         if (err.name === 'AbortError') return false; // superseded by a newer navigation
         console.error(`Could not load ${page}:`, err);
         showError(page);
+        shownPage = null;
     }
 
     if (moveFocus) {
-        mainEl.scrollTop = 0;
+        mainEl.scrollTop = scrollTop;
         focusContent();
     }
     return true;
@@ -119,10 +125,12 @@ content.addEventListener('click', (e) => {
 function route({ initial = false } = {}) {
     const { page, track } = parseHash();
     const player = window.globalPlayer;
+    const returningTo = history.state?.key; // set for Back and Forward, and on reload
+    entryKey = null;
     if (initial) {
-        sharedTrackId = track;
         if (player) player.selectInitial(track);
-    } else if (track && player && !history.state?.visited) {
+        if (track && player) sharedTrackId = player.getCurrentTrackId();
+    } else if (track && player && !returningTo) {
         // A track link opened while the site is already open. Back and Forward also carry
         // a track in the address, but they must not change what is playing.
         const index = player.findIndexById(track);
@@ -131,10 +139,24 @@ function route({ initial = false } = {}) {
             sharedTrackId = player.getCurrentTrackId();
         }
     }
-    loadPage(page, { moveFocus: !initial }).then(shown => { if (shown) syncURL(page); });
+    loadPage(page, { moveFocus: !initial, scrollTop: scrollPositions.get(returningTo) ?? 0 })
+        .then(shown => { if (shown) syncURL(page); });
 }
 
 window.addEventListener('hashchange', () => route());
+
+mainEl.addEventListener('scroll', () => {
+    if (entryKey) scrollPositions.set(entryKey, mainEl.scrollTop);
+}, { passive: true });
+
+// Tapping the current page's link goes to its top, or tries again if it failed, without
+// adding a step to Back
+document.querySelector('.nav-buttons').addEventListener('click', (e) => {
+    const page = e.target.closest('.nav-link')?.dataset.page;
+    if (!page || page !== parseHash().page || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (page === shownPage) mainEl.scrollTop = 0; else route();
+});
 
 // The hash holds the page, so the skip link moves focus itself instead of changing it.
 document.querySelector('.skip-link').addEventListener('click', (e) => {
@@ -142,11 +164,13 @@ document.querySelector('.skip-link').addEventListener('click', (e) => {
     focusContent();
 });
 
-// A track the visitor picks or skips to goes into the URL; the random first
-// track does not, so a plain visit keeps a clean address.
+// A track the visitor picks or skips to goes into the URL, and the URL then follows the
+// player from track to track. The random first track does not, so a plain visit keeps a
+// clean address.
 document.addEventListener('player:change', (e) => {
-    if (!e.detail.user) return;
-    sharedTrackId = window.globalPlayer.getCurrentTrackId();
+    const id = window.globalPlayer.getCurrentTrackId();
+    if (!e.detail.user && (!sharedTrackId || id === sharedTrackId)) return;
+    sharedTrackId = id;
     syncURL(parseHash().page);
 });
 

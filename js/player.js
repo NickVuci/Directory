@@ -6,7 +6,8 @@
  *   loadTrack(index, { play, user })  select a track, optionally start it
  *   toggle(), play(), pause()
  *   getCurrentTrackId()
- *   selectInitial(trackId)            pick the track named in the URL, else a random one
+ *   selectInitial(trackId)            pick the track named in the URL; with none named, a
+ *                                     random one; if there is no such track, say so
  *   findIndexById(trackId)            its index, or -1
  *   setOrder(indices)                 the order Previous, Next and autoplay follow
  *
@@ -14,6 +15,8 @@
  * detail { index, playing, user }, so the page can stay in sync without polling.
  */
 (function () {
+  // Seconds each key moves the seek bar
+  const SEEK_KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
   const MAX_SKIPS = 3; // failed tracks autoplay passes over before it stops, as when offline
 
   const ICONS = {
@@ -99,6 +102,7 @@
         </div>`;
       const $ = (sel) => this.container.querySelector(sel);
       this.audio = $('audio');
+      this.nowEl = $('.player-now');
       this.titleEl = $('.player-title');
       this.subEl = $('.player-sub');
       this.playBtn = $('.play-btn');
@@ -109,6 +113,7 @@
       this.durationEl = $('.time-duration');
       this.muteBtn = $('.mute-btn');
       this.volumeEl = $('.volume');
+      this.details = [''];
     }
 
     bind() {
@@ -122,6 +127,21 @@
         const d = this.audio.duration;
         if (Number.isFinite(d)) this.audio.currentTime = (this.progress.value / 100) * d;
       });
+      this.progress.addEventListener('keydown', (e) => {
+        const seconds = SEEK_KEYS[e.key];
+        if (!seconds || e.altKey || e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        this.seekBy(seconds);
+      });
+
+      // Refit the text when its space changes or the web fonts arrive
+      new ResizeObserver(([entry]) => {
+        const { width } = entry.contentRect;
+        if (width === this.fittedWidth) return;
+        this.fittedWidth = width;
+        this.fitText();
+      }).observe(this.nowEl);
+      document.fonts?.addEventListener('loadingdone', () => this.fitText());
 
       this.audio.addEventListener('timeupdate', () => this.updateProgress());
       this.audio.addEventListener('loadedmetadata', () => {
@@ -139,7 +159,7 @@
           this.next(false, true);
           return;
         }
-        this.subEl.textContent = 'This track could not be loaded.';
+        this.showText(this.tracks[this.currentTrackIndex].title, ['Couldn’t be loaded']);
         this.syncState(false);
       });
     }
@@ -158,17 +178,23 @@
     // The track `step` places along in the play order, wrapping at the ends
     neighbour(step) {
       const at = this.order.indexOf(this.currentTrackIndex);
+      if (at === -1) return this.order.at(step > 0 ? 0 : -1); // no track yet
       return this.order[(at + step + this.order.length) % this.order.length];
     }
 
     selectInitial(trackId) {
       if (!this.tracks.length) return;
       const i = this.findIndexById(trackId);
+      if (trackId && i === -1) {
+        this.showText('Track not found', ['Choose one in Music']);
+        return;
+      }
       this.loadTrack(i !== -1 ? i : Math.floor(Math.random() * this.tracks.length));
     }
 
     showDetails(track) {
-      this.subEl.textContent = [track.tuning, track.dateDisplay].filter(Boolean).join(' · ');
+      const dates = [track.dateDisplay, track.dateShort, (track.date || '').slice(0, 4), ''];
+      this.showText(track.title || 'Untitled', dates.map(d => [track.tuning, d].filter(Boolean).join(' · ')));
     }
 
     loadTrack(index, { play = false, user = false, auto = false } = {}) {
@@ -180,7 +206,6 @@
 
       if (changed) {
         this.audio.src = track.file;
-        this.titleEl.textContent = track.title || 'Untitled';
         this.showDetails(track);
         this.progress.value = 0;
         this.progress.style.setProperty('--p', '0%');
@@ -219,6 +244,13 @@
     }
 
     pause() { this.audio.pause(); }
+
+    seekBy(seconds) {
+      const { currentTime, duration } = this.audio;
+      if (!Number.isFinite(duration)) return;
+      this.audio.currentTime = Math.min(duration, Math.max(0, currentTime + seconds));
+      this.updateProgress();
+    }
 
     toggle(user = false) {
       if (this.isPlaying) this.pause(); else this.play();
@@ -260,6 +292,25 @@
     }
 
     /* ---- display ---- */
+
+    // `details` holds the second line at several lengths, longest first
+    showText(title, details) {
+      this.titleEl.textContent = title;
+      this.details = details;
+      this.subEl.title = details[0];
+      this.fitText();
+    }
+
+    // Long titles take two smaller lines in the same height, so the bar never changes size
+    fitText() {
+      const isCut = (el) => el.scrollWidth > el.clientWidth;
+      this.nowEl.classList.remove('is-long');
+      this.nowEl.classList.toggle('is-long', isCut(this.titleEl));
+      for (const text of this.details) {
+        this.subEl.textContent = text;
+        if (!isCut(this.subEl)) break;
+      }
+    }
 
     updateProgress() {
       const { currentTime, duration } = this.audio;

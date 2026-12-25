@@ -1,27 +1,5 @@
 /* @layer pages: music */
 @layer pages {
-  .now-playing-section { margin: var(--spacing-lg) 0; padding: var(--space-3); background: var(--burgundy-wash); border-radius: var(--radius-sm); border: 1px solid var(--burgundy-soft); }
-  .now-playing-section h4 { margin-bottom: var(--spacing-lg); }
-  .current-track-display { display: flex; gap: var(--spacing-lg); align-items: flex-start; }
-  .track-details h5 { font-family: var(--font-display); color: var(--burgundy-ink); font-size: 24px; line-height: 30px; margin: 0 0 var(--spacing-sm) 0; font-weight: 600; }
-  .track-details p { color: var(--ink-muted); margin: var(--spacing-xs) 0; }
-  .track-metadata { color: var(--ink-muted); font-size: 13px; line-height: 18px; font-weight: 500; margin: var(--spacing-sm) 0; }
-  .track-tags { margin-top: var(--spacing-md); font-size: 13px; line-height: 18px; }
-  .track-tags span:first-child { color: var(--ink-muted); }
-  .track-tags span:last-child { color: var(--gold-ink); }
-  .collection-stats { margin-top: var(--spacing-md); padding: var(--spacing-md); background: var(--burgundy-wash); border-radius: var(--radius-sm); }
-  .collection-stats p { margin: var(--spacing-xs) 0; color: var(--ink-muted); font-size: 13px; line-height: 18px; }
-  .collection-stats strong { color: var(--burgundy-ink); }
-  .collection-stats span { color: var(--ink); }
-
-  /* Music info section */
-  .music-info {
-    margin-top: var(--space-3);
-    padding-block-start: var(--space-3);
-    border-block-start: 1px solid var(--burgundy-soft);
-  }
-  .music-info p { color: var(--ink); line-height: 26px; font-size: 15px; }
-
   /* Music list: each row is one large button, hairline-ruled */
   .music-list .all-tracks-list { list-style: none; padding-left: 0; margin: 0; }
   .music-list .track-row { border-block-end: 1px solid var(--hairline); }
