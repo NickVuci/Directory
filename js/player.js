@@ -7,11 +7,15 @@
  *   toggle(), play(), pause()
  *   getCurrentTrackId()
  *   selectInitial(trackId)            pick the track named in the URL, else a random one
+ *   findIndexById(trackId)            its index, or -1
+ *   setOrder(indices)                 the order Previous, Next and autoplay follow
  *
  * Every state change dispatches `player:change` on document, with
  * detail { index, playing, user }, so the page can stay in sync without polling.
  */
 (function () {
+  const MAX_SKIPS = 3; // failed tracks autoplay passes over before it stops, as when offline
+
   const ICONS = {
     play: '<path d="M8 5.5 18.5 12 8 18.5Z"/>',
     pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
@@ -51,7 +55,11 @@
     constructor(container) {
       this.container = container;
       this.tracks = (window.tracksData && window.tracksData.tracks) || [];
+      this.order = this.tracks.map((_, i) => i);
       this.currentTrackIndex = -1;
+      this.autoplaying = false; // the current track was started by the one before it ending
+      this.skips = 0;
+      this.volume = 0.7;
       this.previousVolume = 0.7;
 
       this.render();
@@ -60,10 +68,11 @@
       const saved = parseFloat(store('playerVolume'));
       const volume = Number.isFinite(saved) ? saved : (window.tracksData?.defaultVolume ?? 0.7);
       this.setVolume(volume);
+      this.checkVolumeControl();
       this.setupMediaSession();
     }
 
-    get isPlaying() { return !this.audio.paused; }
+    get isPlaying() { return !this.audio.paused && !this.audio.error; }
 
     render() {
       this.container.innerHTML = `
@@ -119,11 +128,17 @@
         this.durationEl.textContent = formatTime(this.audio.duration);
         this.progress.disabled = false;
       });
+      this.audio.addEventListener('playing', () => { this.skips = 0; });
       this.audio.addEventListener('play', () => this.syncState(false));
       this.audio.addEventListener('pause', () => this.syncState(false));
       this.audio.addEventListener('ended', () => this.next(false, true));
       this.audio.addEventListener('error', () => {
         if (this.currentTrackIndex < 0) return;
+        if (this.autoplaying && this.skips < MAX_SKIPS) {
+          this.skips += 1;
+          this.next(false, true);
+          return;
+        }
         this.subEl.textContent = 'This track could not be loaded.';
         this.syncState(false);
       });
@@ -138,14 +153,27 @@
       return i;
     }
 
+    setOrder(indices) { this.order = indices; }
+
+    // The track `step` places along in the play order, wrapping at the ends
+    neighbour(step) {
+      const at = this.order.indexOf(this.currentTrackIndex);
+      return this.order[(at + step + this.order.length) % this.order.length];
+    }
+
     selectInitial(trackId) {
       if (!this.tracks.length) return;
       const i = this.findIndexById(trackId);
       this.loadTrack(i !== -1 ? i : Math.floor(Math.random() * this.tracks.length));
     }
 
-    loadTrack(index, { play = false, user = false } = {}) {
+    showDetails(track) {
+      this.subEl.textContent = [track.tuning, track.dateDisplay].filter(Boolean).join(' · ');
+    }
+
+    loadTrack(index, { play = false, user = false, auto = false } = {}) {
       if (!this.tracks.length || index < 0 || index >= this.tracks.length) return;
+      this.autoplaying = auto;
       const changed = index !== this.currentTrackIndex;
       this.currentTrackIndex = index;
       const track = this.tracks[index];
@@ -153,7 +181,7 @@
       if (changed) {
         this.audio.src = track.file;
         this.titleEl.textContent = track.title || 'Untitled';
-        this.subEl.textContent = [track.tuning, track.dateDisplay].filter(Boolean).join(' · ');
+        this.showDetails(track);
         this.progress.value = 0;
         this.progress.style.setProperty('--p', '0%');
         this.progress.disabled = true;
@@ -168,48 +196,65 @@
     next(user = false, auto = false) {
       if (!this.tracks.length) return;
       const wasPlaying = this.isPlaying || auto;
-      this.loadTrack((this.currentTrackIndex + 1) % this.tracks.length, { play: wasPlaying, user });
+      this.loadTrack(this.neighbour(1), { play: wasPlaying, user, auto });
     }
 
     previous() {
       if (!this.tracks.length) return;
       if (this.audio.currentTime > 3) { this.audio.currentTime = 0; return; }
       const wasPlaying = this.isPlaying;
-      const i = (this.currentTrackIndex - 1 + this.tracks.length) % this.tracks.length;
-      this.loadTrack(i, { play: wasPlaying, user: true });
+      this.loadTrack(this.neighbour(-1), { play: wasPlaying, user: true });
     }
 
     /* ---- transport ---- */
 
     play() {
-      if (this.currentTrackIndex < 0) this.loadTrack(0);
+      if (this.currentTrackIndex < 0) this.loadTrack(this.order[0] ?? 0);
+      if (this.audio.error) { // the last attempt failed, so fetch the file again
+        this.autoplaying = false;
+        this.showDetails(this.tracks[this.currentTrackIndex]);
+        this.audio.load();
+      }
       return this.audio.play().catch(() => { /* blocked or interrupted; state resyncs from events */ });
     }
 
     pause() { this.audio.pause(); }
 
     toggle(user = false) {
-      if (this.audio.paused) this.play(); else this.pause();
+      if (this.isPlaying) this.pause(); else this.play();
       if (user) this.syncState(true);
     }
 
     /* ---- volume ---- */
 
+    // Silence uses the audio element's own mute as well as the volume, because Safari on
+    // iPhone and iPad ignores the volume a page asks for.
     setVolume(v) {
-      v = Math.min(1, Math.max(0, Number(v) || 0));
-      this.audio.volume = v;
-      this.volumeEl.value = Math.round(v * 100);
+      this.volume = Math.min(1, Math.max(0, Number(v) || 0));
+      this.audio.volume = this.volume;
+      this.audio.muted = this.volume === 0;
+      this.volumeEl.value = Math.round(this.volume * 100);
       this.volumeEl.style.setProperty('--p', this.volumeEl.value + '%');
-      if (v > 0) { this.previousVolume = v; store('playerVolume', String(v)); }
+      if (this.volume > 0) { this.previousVolume = this.volume; store('playerVolume', String(this.volume)); }
       this.updateMuteButton();
     }
 
     toggleMute() {
-      this.setVolume(this.audio.volume > 0 ? 0 : this.previousVolume || 0.7);
+      this.setVolume(this.volume > 0 ? 0 : this.previousVolume || 0.7);
+    }
+
+    // Hide the slider where it cannot work. Those browsers can report the new volume at
+    // first and drop it a moment later, so look again after a tick.
+    checkVolumeControl() {
+      const probe = new Audio();
+      probe.volume = 0.5;
+      setTimeout(() => {
+        if (probe.volume !== 0.5) this.volumeEl.hidden = true;
+      });
     }
 
     updateMuteButton() {
-      const muted = this.audio.volume === 0;
+      const muted = this.volume === 0;
       this.muteBtn.classList.toggle('is-on', muted);
       this.muteBtn.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
     }

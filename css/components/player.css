@@ -88,9 +88,9 @@
   /* Buttons on the band, styled like the header's light/dark toggle: band-line edge,
      muted icon, gold on hover. Play keeps a full-strength icon and edge so it still leads. */
   .player .icon-btn { color: var(--on-band-muted); border-color: var(--band-line); }
-  .player .icon-btn:hover { color: var(--band-gold); border-color: var(--band-edge); }
+  @media (hover: hover) { .player .icon-btn:hover { color: var(--band-gold); border-color: var(--band-edge); } }
   .player .icon-btn--primary { color: var(--on-band); border-color: var(--band-edge); }
-  .player .icon-btn--primary:hover { color: var(--band-gold); }
+  @media (hover: hover) { .player .icon-btn--primary:hover { color: var(--band-gold); } }
   .player :focus-visible { outline-color: var(--band-blue); }
 
   /* Phones: title and transport on one row, the timeline beneath; volume is the device's */
@@ -105,5 +105,16 @@
     }
     .player-title { font-size: 18px; line-height: 22px; }
     .player-volume { display: none; }
+  }
+
+  /* Short, wide screens: one row at every width, clear of a phone's camera notch */
+  @media (max-height: 500px) and (min-width: 560px) {
+    .player {
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.6fr) auto;
+      grid-template-areas: "controls now timeline volume";
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right)) var(--space-1) max(var(--space-3), env(safe-area-inset-left));
+    }
+    .player-title { font-size: 17px; line-height: 20px; }
   }
 }
