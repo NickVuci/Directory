@@ -1,4 +1,5 @@
 {
+  "ignoreFiles": ["css/dist/**"],
   "extends": ["stylelint-config-standard"],
   "plugins": ["stylelint-order"],
   "rules": {

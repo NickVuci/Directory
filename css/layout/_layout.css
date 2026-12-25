@@ -63,7 +63,7 @@
     cursor: pointer;
     transition: color var(--transition-fast), border-color var(--transition-fast);
   }
-  .theme-toggle:hover { color: var(--band-gold); border-color: var(--band-edge); }
+  @media (hover: hover) { .theme-toggle:hover { color: var(--band-gold); border-color: var(--band-edge); } }
   .theme-toggle:focus-visible { outline: 2px solid var(--band-blue); outline-offset: 2px; }
   .theme-icon { grid-area: 1 / 1; transition: opacity var(--transition-normal), transform var(--transition-normal); }
   .theme-icon--sun { opacity: 0; transform: rotate(-45deg) scale(0.8); }
@@ -157,5 +157,25 @@
     .lockup { gap: 10px; }
     .lockup .monogram { block-size: 28px; }
     .descriptor { font-size: 9px; letter-spacing: 0.06em; white-space: nowrap; }
+  }
+
+  /* Short, wide screens, such as a phone held sideways: the lockup and the tabs share one slim
+     row, so most of the height goes to the page. The side insets clear a phone's camera notch. */
+  @media (max-height: 500px) and (min-width: 560px) {
+    .header {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding-block-start: env(safe-area-inset-top);
+      padding-inline: max(var(--space-3), env(safe-area-inset-left)) calc(max(var(--space-2), env(safe-area-inset-right)) + 32px + var(--space-2));
+    }
+    .theme-toggle { inset-block-start: calc(env(safe-area-inset-top) + 7px); inset-inline-end: max(var(--space-2), env(safe-area-inset-right)); inline-size: 32px; block-size: 32px; }
+    .lockup { gap: 10px; margin: 0; }
+    .lockup .monogram { display: block; block-size: 26px; }
+    .wordmark { font-size: 16px; line-height: 20px; letter-spacing: 0.1em; }
+    .descriptor { display: none; }
+    .nav-buttons { flex: 1; max-inline-size: 440px; margin-inline: auto 0; }
+    .content { margin-block-start: 0; }
+    .site-credit { font-size: 11px; line-height: 14px; padding-block-end: calc(var(--space-1) + env(safe-area-inset-bottom)); }
   }
 }

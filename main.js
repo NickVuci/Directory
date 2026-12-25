@@ -39,10 +39,11 @@ function buildHash(page, trackId) {
 }
 
 // replaceState does not fire hashchange, so this never re-enters the router.
+// The state marks the entry as one this page has shown, which is how route() tells
+// Back and Forward from a new link.
 function syncURL(page) {
-    const hash = buildHash(page, sharedTrackId);
-    if (window.location.hash === hash || (!hash && !window.location.hash)) return;
-    history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    const url = window.location.pathname + window.location.search + buildHash(page, sharedTrackId);
+    history.replaceState({ visited: true }, '', url);
 }
 
 /* ---- pages ---- */
@@ -65,12 +66,20 @@ function showContent(html) {
 function showError(page) {
     showContent(`
         <div class="section-hero"><div class="section-card">
-            <h3>Page unavailable</h3>
+            <h1>Page unavailable</h1>
             <p>This page could not be loaded. Check your connection and try again.</p>
             <p><button type="button" class="text-btn" data-retry="${page}">Try again</button></p>
         </div></div>`);
 }
 
+// Focus lands on the page's heading, so a screen reader says where the visitor is.
+function focusContent() {
+    const target = content.querySelector('h1') || content;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+}
+
+// Resolves to false when a newer navigation took over before this page arrived.
 async function loadPage(page, { moveFocus = false } = {}) {
     setActiveLink(page);
     document.title = `Nick Vuci - ${PAGES[page].label}`;
@@ -90,15 +99,16 @@ async function loadPage(page, { moveFocus = false } = {}) {
         showContent(html);
         if (page === 'music-list') renderMusicList();
     } catch (err) {
-        if (err.name === 'AbortError') return; // superseded by a newer navigation
+        if (err.name === 'AbortError') return false; // superseded by a newer navigation
         console.error(`Could not load ${page}:`, err);
         showError(page);
     }
 
     if (moveFocus) {
         mainEl.scrollTop = 0;
-        content.focus({ preventScroll: true });
+        focusContent();
     }
+    return true;
 }
 
 content.addEventListener('click', (e) => {
@@ -108,14 +118,29 @@ content.addEventListener('click', (e) => {
 
 function route({ initial = false } = {}) {
     const { page, track } = parseHash();
+    const player = window.globalPlayer;
     if (initial) {
         sharedTrackId = track;
-        if (window.globalPlayer) window.globalPlayer.selectInitial(track);
+        if (player) player.selectInitial(track);
+    } else if (track && player && !history.state?.visited) {
+        // A track link opened while the site is already open. Back and Forward also carry
+        // a track in the address, but they must not change what is playing.
+        const index = player.findIndexById(track);
+        if (index !== -1) {
+            player.loadTrack(index, { play: player.isPlaying });
+            sharedTrackId = player.getCurrentTrackId();
+        }
     }
-    loadPage(page, { moveFocus: !initial }).then(() => syncURL(page));
+    loadPage(page, { moveFocus: !initial }).then(shown => { if (shown) syncURL(page); });
 }
 
 window.addEventListener('hashchange', () => route());
+
+// The hash holds the page, so the skip link moves focus itself instead of changing it.
+document.querySelector('.skip-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    focusContent();
+});
 
 // A track the visitor picks or skips to goes into the URL; the random first
 // track does not, so a plain visit keeps a clean address.
@@ -149,13 +174,31 @@ function saveSortState(state) {
     try { localStorage.setItem('musicListSort', JSON.stringify(state)); } catch { /* ignore */ }
 }
 
-let musicSort = null;
+let musicSort = loadSortState();
+
+// The tracks in the chosen order, each with its index in the player's list
+function sortedEntries() {
+    const tracks = window.tracksData?.tracks ?? [];
+    const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+    const sign = musicSort.dir === 'asc' ? 1 : -1;
+    const byDateDesc = (a, b) => (b.t.date || '').localeCompare(a.t.date || '');
+    return tracks.map((t, i) => ({ t, i })).sort((a, b) => {
+        let cmp = 0;
+        if (musicSort.key === 'title') cmp = collator.compare(a.t.title || '', b.t.title || '');
+        else if (musicSort.key === 'tuning') cmp = collator.compare(a.t.tuning || '', b.t.tuning || '');
+        else cmp = (a.t.date || '').localeCompare(b.t.date || '');
+        return cmp * sign || byDateDesc(a, b);
+    });
+}
+
+// The player follows the order the list shows, on every page
+function syncPlayOrder() {
+    if (window.globalPlayer) window.globalPlayer.setOrder(sortedEntries().map(({ i }) => i));
+}
 
 function renderMusicList() {
     const container = document.getElementById('all-tracks-list');
     if (!container) return;
-    const tracks = window.tracksData?.tracks ?? [];
-    if (!musicSort) musicSort = loadSortState();
 
     container.textContent = '';
 
@@ -190,6 +233,7 @@ function renderMusicList() {
                 musicSort = { key, dir: key === 'date' ? 'desc' : 'asc' };
             }
             saveSortState(musicSort);
+            syncPlayOrder();
             renderMusicList();
             container.querySelector('.sort-btn.active')?.focus();
         });
@@ -197,21 +241,9 @@ function renderMusicList() {
     });
     container.appendChild(sortBar);
 
-    // Rows, keeping each track's index in the player's list
-    const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-    const sign = musicSort.dir === 'asc' ? 1 : -1;
-    const byDateDesc = (a, b) => (b.t.date || '').localeCompare(a.t.date || '');
-    const entries = tracks.map((t, i) => ({ t, i })).sort((a, b) => {
-        let cmp = 0;
-        if (musicSort.key === 'title') cmp = collator.compare(a.t.title || '', b.t.title || '');
-        else if (musicSort.key === 'tuning') cmp = collator.compare(a.t.tuning || '', b.t.tuning || '');
-        else cmp = (a.t.date || '').localeCompare(b.t.date || '');
-        return cmp * sign || byDateDesc(a, b);
-    });
-
     const list = document.createElement('ul');
     list.className = 'all-tracks-list';
-    entries.forEach(({ t, i }) => {
+    sortedEntries().forEach(({ t, i }) => {
         const li = document.createElement('li');
         li.className = 'track-row';
 
@@ -219,11 +251,11 @@ function renderMusicList() {
         btn.type = 'button';
         btn.className = 'track-btn';
         btn.dataset.index = i;
-        btn.setAttribute('aria-label', `Play ${t.title}`);
 
+        // The hidden word completes the button's name: "Play Full Fangle 22-EDO · 2024"
         const state = document.createElement('span');
         state.className = 'track-state';
-        state.innerHTML = rowIcon();
+        state.innerHTML = rowIcon() + '<span class="visually-hidden track-action">Play</span>';
 
         const text = document.createElement('span');
         text.className = 'track-text';
@@ -268,13 +300,13 @@ function syncMusicList() {
         const index = Number(btn.dataset.index);
         const current = index === player.currentTrackIndex;
         const playing = current && player.isPlaying;
-        const title = player.tracks[index]?.title ?? '';
         btn.classList.toggle('current', current);
         if (current) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current');
-        btn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${title}`);
+        btn.querySelector('.track-action').textContent = playing ? 'Pause' : 'Play';
         btn.querySelector('.track-state').classList.toggle('is-on', playing);
     });
 }
 document.addEventListener('player:change', syncMusicList);
 
+syncPlayOrder();
 route({ initial: true });

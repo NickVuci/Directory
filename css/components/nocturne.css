@@ -9,8 +9,10 @@
     :root:not([data-theme="light"]) .footer { border-top-width: 2px; }
     :root:not([data-theme="light"]) .theme-toggle,
     :root:not([data-theme="light"]) .player .icon-btn { color: var(--gold); background: var(--gold-soft); border-color: var(--gold); }
-    :root:not([data-theme="light"]) .theme-toggle:hover,
-    :root:not([data-theme="light"]) .player .icon-btn:hover { color: var(--on-gold); background: var(--gold); border-color: var(--gold); }
+    @media (hover: hover) {
+      :root:not([data-theme="light"]) .theme-toggle:hover,
+      :root:not([data-theme="light"]) .player .icon-btn:hover { color: var(--on-gold); background: var(--gold); border-color: var(--gold); }
+    }
     :root:not([data-theme="light"]) .nav-link.active,
     :root:not([data-theme="light"]) .nav-link[aria-current="page"] { color: var(--on-gold); background: var(--gold); border-block-end-color: var(--gold); }
   }
@@ -19,8 +21,10 @@
   :root[data-theme="dark"] .footer { border-top-width: 2px; }
   :root[data-theme="dark"] .theme-toggle,
   :root[data-theme="dark"] .player .icon-btn { color: var(--gold); background: var(--gold-soft); border-color: var(--gold); }
-  :root[data-theme="dark"] .theme-toggle:hover,
-  :root[data-theme="dark"] .player .icon-btn:hover { color: var(--on-gold); background: var(--gold); border-color: var(--gold); }
+  @media (hover: hover) {
+    :root[data-theme="dark"] .theme-toggle:hover,
+    :root[data-theme="dark"] .player .icon-btn:hover { color: var(--on-gold); background: var(--gold); border-color: var(--gold); }
+  }
   :root[data-theme="dark"] .nav-link.active,
   :root[data-theme="dark"] .nav-link[aria-current="page"] { color: var(--on-gold); background: var(--gold); border-block-end-color: var(--gold); }
 }
