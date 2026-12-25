@@ -17,6 +17,11 @@
 (function () {
   // Seconds each key moves the seek bar
   const SEEK_KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
+  // Names too long for the player glide sideways: pixels per second, and the rest in
+  // milliseconds at each end. Visitors who ask for less motion see them cut short instead.
+  const GLIDE_SPEED = 30;
+  const GLIDE_REST = 2500;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const MAX_SKIPS = 3; // failed tracks autoplay passes over before it stops, as when offline
 
   const ICONS = {
@@ -81,8 +86,8 @@
       this.container.innerHTML = `
         <div class="player" role="region" aria-label="Audio player">
           <div class="player-now">
-            <div class="player-title">Select a track</div>
-            <div class="player-sub"></div>
+            <div class="player-title"><span>Select a track</span></div>
+            <div class="player-sub"><span></span></div>
           </div>
           <div class="player-controls">
             <button type="button" class="icon-btn prev-btn" aria-label="Previous track">${icon('prev')}</button>
@@ -114,6 +119,7 @@
       this.muteBtn = $('.mute-btn');
       this.volumeEl = $('.volume');
       this.details = [''];
+      this.glides = [];
     }
 
     bind() {
@@ -142,6 +148,11 @@
         this.fitText();
       }).observe(this.nowEl);
       document.fonts?.addEventListener('loadingdone', () => this.fitText());
+      reducedMotion.addEventListener('change', () => this.fitText());
+
+      // Pointing at a gliding name, or holding a finger on it, pauses it
+      this.nowEl.addEventListener('pointerenter', () => this.glides.forEach(glide => glide.pause()));
+      this.nowEl.addEventListener('pointerleave', () => this.glides.forEach(glide => glide.play()));
 
       this.audio.addEventListener('timeupdate', () => this.updateProgress());
       this.audio.addEventListener('loadedmetadata', () => {
@@ -295,21 +306,40 @@
 
     // `details` holds the second line at several lengths, longest first
     showText(title, details) {
-      this.titleEl.textContent = title;
+      this.titleEl.firstChild.textContent = title;
       this.details = details;
       this.subEl.title = details[0];
       this.fitText();
     }
 
-    // Long titles take two smaller lines in the same height, so the bar never changes size
+    // Shorten the second line until it fits; any line that still doesn't fit glides
     fitText() {
       const isCut = (el) => el.scrollWidth > el.clientWidth;
-      this.nowEl.classList.remove('is-long');
-      this.nowEl.classList.toggle('is-long', isCut(this.titleEl));
-      for (const text of this.details) {
-        this.subEl.textContent = text;
-        if (!isCut(this.subEl)) break;
-      }
+      const lines = [this.titleEl, this.subEl];
+      this.glides.forEach(glide => glide.cancel());
+      lines.forEach(el => el.classList.remove('is-gliding'));
+
+      const fits = this.details.some(text => {
+        this.subEl.firstChild.textContent = text;
+        return !isCut(this.subEl);
+      });
+      if (!fits) this.subEl.firstChild.textContent = this.details.at(-2) ?? this.details[0]; // tuning and year
+
+      this.glides = reducedMotion.matches ? [] : lines.filter(isCut).map(el => this.glide(el));
+    }
+
+    // Move a line slowly to its end and back, resting at both
+    glide(el) {
+      el.classList.add('is-gliding');
+      const distance = el.scrollWidth - el.clientWidth;
+      const duration = GLIDE_REST + (distance / GLIDE_SPEED) * 1000;
+      const rest = GLIDE_REST / 2 / duration; // the other half of each rest is in the next pass
+      const start = 'translateX(0)';
+      const end = `translateX(${-distance}px)`;
+      return el.firstChild.animate(
+        [{ transform: start }, { transform: start, offset: rest }, { transform: end, offset: 1 - rest }, { transform: end }],
+        { duration, delay: GLIDE_REST / 2, direction: 'alternate', iterations: Infinity }
+      );
     }
 
     updateProgress() {

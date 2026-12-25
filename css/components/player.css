@@ -12,9 +12,7 @@
   }
 
   .player-controls { grid-area: controls; display: flex; gap: var(--space-2); }
-  /* A fixed height, so the bar stays the same size whatever the title's length. Two-line
-     titles spill evenly into the space above and below. */
-  .player-now { grid-area: now; display: flex; flex-direction: column; justify-content: center; block-size: 42px; min-inline-size: 0; }
+  .player-now { grid-area: now; min-inline-size: 0; }
   .player-timeline { grid-area: timeline; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
   .player-volume { grid-area: volume; display: flex; align-items: center; gap: var(--space-2); }
 
@@ -39,19 +37,9 @@
     text-overflow: ellipsis;
   }
 
-  /* A title too long for one line goes smaller, on up to two lines. The padding keeps the
-     tails of letters such as g from being clipped. */
-  .player-now.is-long .player-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    font-size: 15px;
-    flex: none;
-    line-height: 17px;
-    padding-block-end: 1px;
-    white-space: normal;
-  }
-  .player-now.is-long .player-sub { flex: none; min-block-size: 13px; font-size: 11px; line-height: 13px; }
+  /* A line too long to fit glides sideways (player.js moves it), fading out at the right */
+  .is-gliding { text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+  .is-gliding > span { display: inline-block; padding-inline-end: 16px; }
 
   .time { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; min-inline-size: 4ch; color: var(--on-band-muted); }
   .time-current { text-align: end; }
@@ -119,7 +107,6 @@
       gap: var(--space-1) var(--space-3);
       padding-inline: var(--space-3);
     }
-    .player-now { block-size: 40px; }
     .player-title { font-size: 18px; line-height: 22px; }
     .player-volume { display: none; }
   }
@@ -132,7 +119,6 @@
       gap: var(--space-1) var(--space-3);
       padding: var(--space-1) max(var(--space-3), env(safe-area-inset-right)) var(--space-1) max(var(--space-3), env(safe-area-inset-left));
     }
-    .player-now { block-size: 40px; }
     .player-title { font-size: 17px; line-height: 20px; }
   }
 }
